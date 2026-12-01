@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 # sync-skills.sh — mirror this repo into each AI tool's skills directory via symlinks,
 #                  and link agents-md/AGENTS.md as each tool's global instructions
-# Usage: ./sync-skills.sh  (idempotent; only prints when something changes)
+# Usage: ./sync-skills.sh [--force]  (idempotent; only prints when something changes)
+#   --force  replace an existing AGENTS.md/CLAUDE.md that isn't ours;
+#            the old one is kept as <name>.bak-<timestamp>
 set -euo pipefail
+
+FORCE=0
+for arg in "$@"; do
+  case "$arg" in
+    -f|--force) FORCE=1 ;;
+    -h|--help)  sed -n '2,6p' "$0"; exit 0 ;;
+    *) echo "error: unknown option: $arg (usage: $0 [--force])" >&2; exit 1 ;;
+  esac
+done
 
 # Repo path: prefer $PERSONAL_SKILLS_DIR (set by init.sh; path varies per machine),
 # fall back to this script's own directory (i.e. the repo itself)
@@ -64,12 +75,23 @@ for dest in "${INSTR_DESTS[@]}"; do
     elif [[ "$cur" == "$SRC"/* || ! -e "$dest" ]]; then
       # our own stale link, or a broken link: repoint it
       ln -sfn "$AGENTS_SRC" "$dest" && echo "[~] $dest" && linked+=("$dest")
+    elif (( FORCE )); then
+      bak="$dest.bak-$(date +%Y%m%d-%H%M%S)"
+      mv "$dest" "$bak" && ln -s "$AGENTS_SRC" "$dest" \
+        && echo "[!] $dest: was symlink to $cur, moved to $bak, relinked" && linked+=("$dest")
     else
-      echo "[!] skipped $dest: symlink to $cur (not managed by this repo)" >&2
+      echo "[!] skipped $dest: symlink to $cur (not managed by this repo; use --force to replace)" >&2
     fi
   elif [[ -e "$dest" ]]; then
-    # never overwrite a user's own file
-    echo "[!] skipped $dest: file already exists — merge or move it aside, then re-run" >&2
+    if (( FORCE )); then
+      # keep the user's file as a backup, then link
+      bak="$dest.bak-$(date +%Y%m%d-%H%M%S)"
+      mv "$dest" "$bak" && ln -s "$AGENTS_SRC" "$dest" \
+        && echo "[!] $dest: existing file moved to $bak, relinked" && linked+=("$dest")
+    else
+      # never overwrite a user's own file
+      echo "[!] skipped $dest: file already exists — merge or move it aside, or re-run with --force" >&2
+    fi
   else
     ln -s "$AGENTS_SRC" "$dest" && echo "[+] $dest" && linked+=("$dest")
   fi

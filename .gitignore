@@ -34,3 +34,6 @@ dist/
 
 # --- Downloaded market data (large, re-downloadable) ---
 crypto-l2/**/data/
+
+# --- Local work ---
+/[Ww]ork/

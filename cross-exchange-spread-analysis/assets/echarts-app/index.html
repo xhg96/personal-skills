@@ -76,7 +76,7 @@
   <div id="spreadChart" class="chart"></div>
   <div id="fundingChart" class="chart"></div>
   <div id="priceChart" class="chart"></div>
-  <div class="tip">数据由浏览器直连 OKX / Hyperliquid 公开 API 获取。粒度自动匹配：≤4 天用 1 分钟，近 7 天用 5 分钟，近 30 天用 15 分钟（Hyperliquid 1 分钟历史仅保留最近几天，5/15 分钟历史更长）。滚轮或拖动滑块缩放，三图按绝对时间窗口联动。价差 = OKX − Hyperliquid，按收盘价对齐，无成交周期不填充。累计费率为区间历次结算费率简单加总（不含复利），正数表示多头支付空头。加载中可随时切换范围，以最后一次选择为准。</div>
+  <div class="tip">数据由浏览器直连 OKX / Hyperliquid 公开 API 获取。粒度自动匹配（Hyperliquid 每个周期仅保留最近约 5000 根 K 线）：≤3 天用 1 分钟，≤17 天用 5 分钟，≤52 天用 15 分钟，更长用 1 小时。滚轮或拖动滑块缩放，三图按绝对时间窗口联动。价差 = OKX − Hyperliquid，按收盘价对齐，无成交周期不填充。累计费率为区间历次结算费率简单加总（不含复利），正数表示多头支付空头。加载中可随时切换范围，以最后一次选择为准。</div>
   <script src="/config.js"></script>
   <script type="module" src="/main.js"></script>
 </body>

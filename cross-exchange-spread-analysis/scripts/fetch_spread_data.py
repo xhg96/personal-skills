@@ -56,8 +56,9 @@ def okx_candles(inst, start, now, bar="1m", step=MIN):
 def hl_candles(coin, start, now, interval="1m", step=MIN):
     """candleSnapshot, <=5000 per page, paginate forwards; periods without
     trades are simply absent (do NOT forward-fill).
-    WARNING: HL 1m history only covers the last few days (rolling); requests
-    older than that may return empty or out-of-window rows -> filter by ts."""
+    WARNING: HL keeps only the latest ~5000 candles per coin+interval
+    (1m≈3.5d, 5m≈17d, 15m≈52d, 1h≈208d); requests older than the window may
+    return empty or out-of-window rows -> filter by ts."""
     rows = []
     t0 = start
     while start < now:
@@ -135,15 +136,15 @@ def main():
     ap.add_argument("--hl-coin-extra", help="optional second HL coin for the price chart")
     ap.add_argument("--days", type=float, default=5)
     ap.add_argument("--interval", choices=["1m", "5m", "15m", "1h"], default=None,
-                    help="default: auto by span (<=4d 1m, <=10d 5m, else 15m); "
-                         "HL 1m history only covers the last few days")
+                    help="default: auto by span (<=3d 1m, <=17d 5m, <=52d 15m, else 1h); "
+                         "HL keeps only the latest ~5000 candles per interval")
     ap.add_argument("--out", default="spread_data.json")
     ap.add_argument("--csv-dir", help="optional directory for aligned per-period CSVs")
     args = ap.parse_args()
 
     now = int(time.time() * 1000)
     start = now - int(args.days * DAY)
-    interval = args.interval or ("1m" if args.days <= 4 else "5m" if args.days <= 10 else "15m")
+    interval = args.interval or ("1m" if args.days <= 3 else "5m" if args.days <= 17 else "15m" if args.days <= 52 else "1h")
     step = {"1m": MIN, "5m": 5 * MIN, "15m": 15 * MIN, "1h": 60 * MIN}[interval]
     okx_bar = "1H" if interval == "1h" else interval
 

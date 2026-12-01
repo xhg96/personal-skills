@@ -4,14 +4,31 @@ window.App = (function () {
   const CONFIG = window.APP_CONFIG || { okx_inst: "UNITREE-USDT-SWAP", hl_coin: "xyz:UNITREE", hl_coin_extra: "para:UNITREE" };
   const COLORS = { okx: "#58a6ff", hl: "#f78166", extra: "#d2a8ff", index: "#3fb950" };
   const MIN = 60000, DAY = 86400000;
-  // Hyperliquid 1m history only covers the last few days; coarser intervals
-  // go back months. Pick granularity from the requested span.
+  // Hyperliquid keeps only the latest ~5000 candles per coin+interval (official):
+  // 1m≈3.5d, 5m≈17d, 15m≈52d, 1h≈208d. Pick the finest interval whose window
+  // covers the requested span (with margin for gaps / the still-forming candle).
   const INTERVALS = {
-    "1m": { min: 1, okx: "1m", label: "1 分钟" },
-    "5m": { min: 5, okx: "5m", label: "5 分钟" },
-    "15m": { min: 15, okx: "15m", label: "15 分钟" },
+    "1m": { min: 1, okx: "1m", hl: "1m", label: "1 分钟" },
+    "5m": { min: 5, okx: "5m", hl: "5m", label: "5 分钟" },
+    "15m": { min: 15, okx: "15m", hl: "15m", label: "15 分钟" },
+    "1H": { min: 60, okx: "1H", hl: "1h", label: "1 小时" },
+    "4H": { min: 240, okx: "4H", hl: "4h", label: "4 小时" },
+    "1D": { min: 1440, okx: "1D", hl: "1d", label: "1 天" },
   };
-  const chooseInterval = (span) => span <= 4 * DAY ? "1m" : span <= 10 * DAY ? "5m" : "15m";
+  function chooseInterval(span) {
+    for (const key of ["1m", "5m", "15m", "1H", "4H", "1D"]) {
+      if (span / (INTERVALS[key].min * MIN) <= 4800) return key;
+    }
+    return "1D";
+  }
+  // OKX index-candles keeps only ~1440 candles per interval. Pick the FINEST
+  // interval whose full span fits under the cap so the index covers the whole range.
+  function chooseIndexInterval(span) {
+    for (const key of ["1m", "5m", "15m", "1H", "4H", "1D"]) {
+      if (span / (INTERVALS[key].min * MIN) <= 1400) return key;
+    }
+    return "1D";
+  }
   let opts = {};
   let current = null;                 // payload: {generated_at, meta, series, funding}
   const state = { mode: "preset", days: 3, customStart: null, customEnd: null };
@@ -167,20 +184,22 @@ window.App = (function () {
       const interval = chooseInterval(end - start);
       const iv = INTERVALS[interval];
       status(`开始拉取最新数据（${iv.label}粒度）…`);
+      const idxInterval = chooseIndexInterval(end - start);
       const [okx, hlP, hlE, fOkx, fP, fE, idx] = await Promise.all([
         okxCandles(CONFIG.okx_inst, start, end, iv),
-        hlCandles(CONFIG.hl_coin, start, end, iv, interval),
-        CONFIG.hl_coin_extra ? hlCandles(CONFIG.hl_coin_extra, start, end, iv, interval) : Promise.resolve([]),
+        hlCandles(CONFIG.hl_coin, start, end, iv, iv.hl),
+        CONFIG.hl_coin_extra ? hlCandles(CONFIG.hl_coin_extra, start, end, iv, iv.hl) : Promise.resolve([]),
         okxFunding(CONFIG.okx_inst, start),
         hlFunding(CONFIG.hl_coin, start, end),
         CONFIG.hl_coin_extra ? hlFunding(CONFIG.hl_coin_extra, start, end) : Promise.resolve([]),
-        // OKX index price (e.g. UNITREE-USDT); HL oracle has no public history
-        okxCandles(CONFIG.okx_inst.replace("-SWAP", ""), start, end, iv, "index-candles"),
+        // OKX index price (e.g. UNITREE-USDT); HL oracle has no public history.
+        // Index gets its own (coarser) interval so it covers the full range.
+        okxCandles(CONFIG.okx_inst.replace("-SWAP", ""), start, end, INTERVALS[idxInterval], "index-candles"),
       ]);
       if (id !== runId) return; // a newer range/refresh request superseded this one
       current = {
         generated_at: fmtTime(Date.now()) + " (UTC+8)",
-        meta: { ...CONFIG, days: state.mode === "preset" ? state.days : null, range_start: start, range_end: end, interval },
+        meta: { ...CONFIG, days: state.mode === "preset" ? state.days : null, range_start: start, range_end: end, interval, index_interval: idxInterval },
         series: { primary: align(okx, hlP), index: idx },
         funding: { okx: fOkx, primary: fP },
       };
@@ -195,9 +214,12 @@ window.App = (function () {
         msg += `；注意：Hyperliquid 最早可用数据为 ${fmtTime(first)}，更早已无该粒度历史`;
       }
       const idxFirst = idx[0]?.[0];
-      if (idxFirst && idxFirst > start + 2 * iv.min * MIN) {
+      const idxStep = INTERVALS[idxInterval].min * MIN;
+      if (idxFirst && idxFirst > start + 2 * idxStep) {
         // OKX index-candles keeps only ~1440 candles per interval (rolling)
         msg += `；OKX 指数价格仅覆盖 ${fmtTime(idxFirst)} 之后`;
+      } else if (idxInterval !== interval) {
+        msg += `；指数为${INTERVALS[idxInterval].label}粒度以覆盖全区间`;
       }
       status(msg);
     } catch (e) {
@@ -232,6 +254,20 @@ window.App = (function () {
   function render(data) {
     const primary = data.series.primary, extra = data.series.extra || null, funding = data.funding;
     const meta = data.meta;
+    // Unify x-axis extent across all three charts. Without explicit min/max each
+    // chart's time axis spans only its own data (funding starts at settlement
+    // times, not the range start), and dataZoom startValue dispatch gets
+    // clamped/shifted per chart -> zoom sync drifts.
+    const allTs = [
+      ...primary.points.map(p => p[0]),
+      ...(extra ? extra.points.map(p => p[0]) : []),
+      ...(data.series.index || []).map(r => r[0]),
+      ...funding.okx.map(r => r[0]),
+      ...funding.primary.map(r => r[0]),
+      ...(funding.extra || []).map(r => r[0]),
+    ];
+    const domainMin = Math.min(...allTs), domainMax = Math.max(...allTs);
+    const xA = () => ({ ...baseAxis(), min: domainMin, max: domainMax });
     const OKX = `OKX ${meta.okx_inst}`, HL = `HL ${meta.hl_coin}`;
     const ivLabel = (INTERVALS[meta.interval] || INTERVALS["1m"]).label;
     $("genTime").textContent = data.generated_at;
@@ -271,7 +307,7 @@ window.App = (function () {
           return `<b>${fmtTime(ts)}</b><br/>${params[0].marker}百分比价差：<b>${pct.toFixed(4)}%</b><br/>${params[0].marker}绝对价差：<b>${abs.toFixed(4)}</b> USD`;
         },
       },
-      xAxis: baseAxis(), yAxis: baseY("价差 (%)"), dataZoom: zoom(),
+      xAxis: xA(), yAxis: baseY("价差 (%)"), dataZoom: zoom(),
       series: [{
         name: "价差", type: "line", showSymbol: false,
         lineStyle: { width: 1.2, color: COLORS.hl }, itemStyle: { color: COLORS.hl },
@@ -307,7 +343,7 @@ window.App = (function () {
           return html;
         },
       },
-      xAxis: baseAxis(), yAxis: [baseY("单次费率 (%)"), baseY("累计费率 (%)", 1)], dataZoom: zoom(),
+      xAxis: xA(), yAxis: [baseY("单次费率 (%)"), baseY("累计费率 (%)", 1)], dataZoom: zoom(),
       series: [
         { name: "OKX 单次结算", type: "bar", barMaxWidth: 14, itemStyle: { color: COLORS.okx }, data: fOkx.single },
         { name: `${HL} 单次结算`, type: "bar", barMaxWidth: 5, itemStyle: { color: COLORS.hl }, data: fHl.single },
@@ -322,7 +358,7 @@ window.App = (function () {
     ];
     if (extra) priceSeries.push({ name: `HL ${meta.hl_coin_extra}`, type: "line", showSymbol: false, lineStyle: { width: 1.2, color: COLORS.extra }, itemStyle: { color: COLORS.extra }, data: extra.points.map(p => [p[0], p[2]]) });
     if (data.series.index?.length) priceSeries.push({
-      name: `OKX 指数价格（${meta.okx_inst.replace("-SWAP", "")}）`, type: "line", showSymbol: false,
+      name: `OKX 指数价格（${(INTERVALS[meta.index_interval] || INTERVALS["1m"]).label}）`, type: "line", showSymbol: false,
       lineStyle: { width: 1, color: COLORS.index, type: "dashed" }, itemStyle: { color: COLORS.index },
       data: data.series.index,
     });
@@ -339,7 +375,7 @@ window.App = (function () {
           return html;
         },
       },
-      xAxis: baseAxis(), yAxis: baseY("价格 (USD)", 0, false), dataZoom: zoom(),
+      xAxis: xA(), yAxis: baseY("价格 (USD)", 0, false), dataZoom: zoom(),
       series: priceSeries,
     }, true);
   }
@@ -349,9 +385,16 @@ window.App = (function () {
     const list = Object.values(charts);
     let syncing = false;
     const domain = () => {
-      const p = current.series.primary.points;
-      const f = [...current.funding.okx, ...current.funding.primary];
-      return [Math.min(p[0]?.[0] ?? Infinity, ...f.map(r => r[0])), Math.max(p.at(-1)?.[0] ?? 0, ...f.map(r => r[0]))];
+      const c = current;
+      const ts = [
+        ...c.series.primary.points.map(p => p[0]),
+        ...(c.series.extra ? c.series.extra.points.map(p => p[0]) : []),
+        ...(c.series.index || []).map(r => r[0]),
+        ...c.funding.okx.map(r => r[0]),
+        ...c.funding.primary.map(r => r[0]),
+        ...(c.funding.extra || []).map(r => r[0]),
+      ];
+      return [Math.min(...ts), Math.max(...ts)];
     };
     for (const source of list) {
       source.on("datazoom", () => {

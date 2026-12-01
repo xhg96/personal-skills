@@ -61,7 +61,8 @@
 - **不要依赖 `echarts.connect()` 做缩放同步**——实测多图各自带 dataZoom 时联动不可靠。
 - 必须手动同步：监听每张图的 `datazoom` 事件，把当前窗口换算成**绝对时间 startValue/endValue**，再 `dispatchAction` 给其余图（inside 和 slider 两个 dataZoomIndex 都要设），用 `syncing` 标志防止循环。
 - 百分比 → 时间的换算基于全局 `DATA_MIN/DATA_MAX`（各序列首末时间的极值）。
-- 参考实现见 `assets/echarts-app/main.js` 末尾 `syncZoom()`。
+- **必须给三张图的 xAxis 显式设置相同的全局 `min`/`max`**（2026-11 踩坑）：资金费率等序列的起止时间与 K 线不同，不设统一 min/max 时各图时间轴跨度不同，ECharts 会把超出自身数据范围的 startValue/endValue 钳制并整体平移窗口，导致切换时间范围后联动窗口漂移、不再对齐。全局域 = 全部序列（价差、价格、指数、资金费率）时间戳的 min/max。
+- 参考实现见 `assets/echarts-app/app.js` 的 `render()`（统一 xAxis min/max）与 `bindZoomSync()`。
 
 ## 3. 视觉规范
 
