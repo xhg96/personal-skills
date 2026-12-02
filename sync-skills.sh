@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # sync-skills.sh — mirror this repo into each AI tool's skills directory via symlinks,
-#                  and link agents-md/AGENTS.md as each tool's global instructions
+#                  and generate and link Output/Agent.md as global instructions
 # Usage: ./sync-skills.sh [--force]  (idempotent; only prints when something changes)
 #   --force  replace an existing AGENTS.md/CLAUDE.md that isn't ours;
 #            the old one is kept as <name>.bak-<timestamp>
@@ -19,6 +19,8 @@ done
 # fall back to this script's own directory (i.e. the repo itself)
 SRC="${PERSONAL_SKILLS_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 [[ -d "$SRC" ]] || { echo "error: repo not found: $SRC (check PERSONAL_SKILLS_DIR)" >&2; exit 1; }
+
+"$SRC/agents-md/generate"
 
 DESTS=(
   "$HOME/.claude/skills"
@@ -50,8 +52,8 @@ skills=$(find "$SRC" -maxdepth 2 -name SKILL.md | wc -l | tr -d ' ')
 echo "synced $skills skills to:"
 printf '  %s\n' "${DESTS[@]/#$HOME/~}"
 
-# --- global agent instructions: link agents-md/AGENTS.md into each tool ---
-AGENTS_SRC="$SRC/agents-md/AGENTS.md"
+# --- global agent instructions: link the generated file into each tool ---
+AGENTS_SRC="$SRC/Output/Agent.md"
 INSTR_DESTS=(
   "$HOME/.claude/CLAUDE.md"   # Claude Code user-level instructions
   "$HOME/.codex/AGENTS.md"    # Codex global instructions
@@ -59,14 +61,6 @@ INSTR_DESTS=(
 
 linked=()
 for dest in "${INSTR_DESTS[@]}"; do
-  if [[ ! -f "$AGENTS_SRC" ]]; then
-    # source removed: clean up only links that point to it
-    if [[ -L "$dest" && "$(readlink "$dest")" == "$AGENTS_SRC" ]]; then
-      rm -f "$dest" && echo "[-] $dest (source removed)"
-    fi
-    continue
-  fi
-
   mkdir -p "$(dirname "$dest")"
   if [[ -L "$dest" ]]; then
     cur="$(readlink "$dest")"
@@ -98,6 +92,6 @@ for dest in "${INSTR_DESTS[@]}"; do
 done
 
 if (( ${#linked[@]} )); then
-  echo "linked AGENTS.md to:"
+  echo "linked Agent.md to:"
   printf '  %s\n' "${linked[@]/#$HOME/~}"
 fi

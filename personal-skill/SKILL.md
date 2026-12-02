@@ -12,7 +12,7 @@ The skills repo path is given by the `PERSONAL_SKILLS_DIR` environment variable.
 - Run `./init.sh` inside the repo on a new machine: it detects the repo location from its own path and writes `export PERSONAL_SKILLS_DIR="<repo>"` into the shell rc file (`~/.zshrc`, `~/.bashrc`, or `~/.profile`).
 - Without the variable, `sync-skills.sh` falls back to its own directory as the repo root.
 
-Repo layout: each skill is a directory at the repo root containing a `SKILL.md`; the root also holds `init.sh` and `sync-skills.sh`. `agents-md/AGENTS.md` holds global agent instructions (not a skill — see below).
+Each skill is a directory at the repo root containing a `SKILL.md`. `init.sh` and `sync-skills.sh` are at the repo root. Global agent instruction sources live in `agents-md/`.
 
 ## SKILL.md Requirements
 
@@ -31,21 +31,18 @@ Repo layout: each skill is a directory at the repo root containing a `SKILL.md`;
    - `~/.agents/skills` — cross-client convention read by Kimi Code, Cursor, VS Code Copilot, OpenCode, Gemini CLI, etc.
 4. Verify with `ls -l ~/.agents/skills/<skill-name>` (should point into the repo), then **start a new session** — most tools scan skills only at startup.
 
-## Global Agent Instructions (agents-md/AGENTS.md)
+## Global Agent Instructions
 
-`agents-md/AGENTS.md` defines the Vibe Coding documentation convention: in repos where it is enabled, every folder the agent modifies keeps a `spec.md` (human-confirmed requirements) and an `unspec.md` (everything the agent decided on its own). `sync-skills.sh` symlinks it as each tool's global instructions:
+Edit the Markdown sources in `agents-md/`. `Specification.md` defines the Vibe Coding convention for `spec.md` and `unspec.md`. The generator places it first, followed by the other `.md` files in the same directory in filename order.
 
-- `~/.claude/CLAUDE.md` — Claude Code
-- `~/.codex/AGENTS.md` — Codex
+Run `sync-skills.sh` to regenerate `Output/Agent.md` and link it to `~/.claude/CLAUDE.md` for Claude Code and `~/.codex/AGENTS.md` for Codex. Run `agents-md/generate` on its own to refresh the file when the links are already in place. Start a new session to load the updated instructions.
 
-Behavior:
-- Editing `agents-md/AGENTS.md` takes effect everywhere (symlink); start a new session to reload.
-- An existing regular file or a symlink pointing outside this repo is never overwritten — sync prints `[!] skipped …`. Merge or move that file aside, then re-run sync.
-- Deleting `agents-md/AGENTS.md` and re-running sync removes the links.
+- Generation errors stop sync and preserve the last generated file and existing links.
+- Sync repoints old links from this repo and broken links. To replace a regular file or a valid symlink to another repo, use `sync-skills.sh --force` to create a timestamped backup and install the new link.
 
 ## Notes
 
-- Syncing is by symlink: editing repo files takes effect everywhere with no re-sync needed. Re-run sync only after adding or removing skill directories.
+- Skill edits are visible through the skill symlinks. Re-run sync after adding or removing skill directories.
 - Removing a skill: delete its source directory, re-run sync, and the script cleans up the stale links automatically.
 - Files without a `SKILL.md` (notes, scripts) are skipped by sync and can live in the repo freely.
 - If a skill is not loading: check `$PERSONAL_SKILLS_DIR` is set and correct, re-run sync, confirm the symlink exists, and open a new session.

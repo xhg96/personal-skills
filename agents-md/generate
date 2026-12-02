@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export LC_ALL=C
+source_dir="$(cd "$(dirname "$0")" && pwd)"
+specification="$source_dir/Specification.md"
+output_dir="$(dirname "$source_dir")/Output"
+output_file="$output_dir/Agent.md"
+
+if [[ ! -f "$specification" ]]; then
+  printf 'error: missing source file: %s\n' "$specification" >&2
+  exit 1
+fi
+
+mkdir -p "$output_dir"
+if [[ -d "$output_file" ]]; then
+  printf 'error: output path is a directory: %s\n' "$output_file" >&2
+  exit 1
+fi
+
+temporary_file="$(mktemp "$output_dir/.Agent.md.XXXXXX")"
+trap 'rm -f "$temporary_file"' EXIT
+{
+  cat "$specification"
+  for source_file in "$source_dir"/*.md; do
+    [[ -f "$source_file" && "$source_file" != "$specification" ]] || continue
+    printf '\n\n'
+    cat "$source_file"
+  done
+} > "$temporary_file"
+mv -f "$temporary_file" "$output_file"

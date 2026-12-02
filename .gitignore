@@ -37,3 +37,6 @@ crypto-l2/**/data/
 
 # --- Local work ---
 /[Ww]ork/
+
+# --- Generated agent instructions ---
+/Output/
